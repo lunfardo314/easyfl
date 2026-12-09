@@ -126,3 +126,9 @@ func EvalExpressionWithSlicePool[T any](glb GlobalData[T], spool *slicepool.Slic
 func EvalExpressionInPool[T any](glb GlobalData[T], spool *slicepool.SlicePool, f *Expression[T], args ...[]byte) []byte {
 	return engine.EvalExpressionInPool(glb, spool, f, args...)
 }
+
+// FormatSource pretty-prints an EasyFL expression with nested indents: a call that does not fit in
+// width characters at its depth gets one argument per line. See engine.FormatSource.
+func FormatSource(src string, width int) (string, error) {
+	return engine.FormatSource(src, width)
+}
