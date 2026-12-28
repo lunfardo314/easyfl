@@ -1,6 +1,6 @@
 # Aliases for library functions
 
-> **SPEC, approved, not built.** Written 2026-12-28. A library function may carry other names, its aliases, so that it can be given a better name without breaking anything that uses the old one.
+> **BUILT** 2026-12-28, code in `engine/alias.go`, tests in `alias_test.go`. A library function may carry other names, its aliases, so that it can be given a better name without breaking anything that uses the old one.
 
 ## 1. Why
 
@@ -13,7 +13,7 @@ A function has one permanent name, `sym`, and up to 255 **aliases**.
 - **Compiling:** `sym` and every alias give the same bytecode, also in the prefix form `#name`.
 - **Uniqueness:** all symbols and aliases of the library are unique together: a name is used once, whether as a `sym` or as an alias.
 - **Append only:** an alias is added at the end of the list. It is never removed, moved to another function or put in another place in the list.
-- **Syntax:** an alias is an identifier, by the same check as a function name in source, and at most 255 bytes long.
+- **Syntax:** an alias is an identifier, by the same check as a function name in source, and at most 255 bytes long. `nil` is refused, since it compiles as a literal.
 - **Decompiling:** bytecode turned back into source shows the last alias in the list, or `sym` if there is none. The result compiles back to the same bytecode.
 - **`sym` never changes.** `ParseBytecodeOneLevel`, by which hosts recognise a function, always returns `sym`.
 - **Comparing names:** host code asks the library instead of comparing strings:
@@ -46,7 +46,7 @@ A new function may come with the key. For an existing function the key is given 
 { "sym": "oldName", "replace": true, "alias": "newName" }
 ```
 
-- **An entry with `alias` and neither `source` nor `embeddedAs`** changes only the aliases. Body, description, number of arguments and `immutable` stay, and `numArgs` in the entry is ignored. It works for embedded and extended functions, and for `immutable` ones, since their behaviour does not change. An entry with `replace` and none of the three keys is an error, as today.
+- **An entry with `alias` and neither `source` nor `embeddedAs`** changes only the aliases. Body, description, number of arguments and `immutable` stay, and `numArgs` in the entry is ignored. It works for embedded and extended functions, and for `immutable` ones, since their behaviour does not change. An entry with `replace` and none of the three keys is an error, as before. The entry names the function by `sym`, not by an alias.
 - **An entry that replaces the body** may carry the key too. Without the key, the function keeps its aliases.
 - **The entry gives the full list:** the aliases the function already has, in their order, then the new ones. Anything else is refused.
 - **Why nothing is removed or moved:** a library is compiled from its sources each time it is loaded from JSON. If a stored source used a removed alias, the library would no longer load; if the alias had moved, the source would compile to something else and the hash check would fail.
@@ -58,7 +58,7 @@ A new function may come with the key. For an existing function the key is given 
 
 **Aliases that are set are hashed.** A program that receives a library from an untrusted party can check only what the hash covers. If aliases were outside it, that party could swap two of them, and the receiver would compile a different function from the one written in the source.
 
-**Encoding.** Today each function's record ends with one byte, 0 or 1, for `immutable`. It becomes a set of flags: bit 0 is `immutable`; bit 1 means that aliases follow, as one byte with their number, then each as a length byte and the name, in the order of the list. Without aliases the record is the same as today, byte for byte, and the two forms cannot be confused.
+**Encoding.** Before aliases each function's record ended with one byte, 0 or 1, for `immutable`. The byte is now a set of flags: bit 0 is `immutable`; bit 1 means that aliases follow, as one byte with their number, then each as a length byte and the name, in the order of the list. Without aliases the record is the same as before, byte for byte, and the two forms cannot be confused.
 
 ## 6. Changes in the code
 
@@ -72,11 +72,11 @@ A new function may come with the key. For an existing function the key is given 
 | `isPendingSym`, `IntroduceUpdateMany` | names and aliases waiting in the batch count as used |
 | `IntroduceUpdate`, `addExtendedBatch` | section 4; aliases are registered before any source of the batch is compiled |
 | `Clone`, `MustFuncDescriptor` | copy the aliases |
-| `DecompileBytecode` | shows the last alias, for nested calls too. `ExpressionToSource` has no access to the library, so the expression carries the name to show beside `FunctionName`, which stays `sym` |
+| `DecompileBytecode` | shows the last alias, for nested calls too. `ExpressionToSource` has no access to the library and shows `sym` |
 | `ParseBytecodeOneLevel` | unchanged, returns `sym` |
 | `SameFunction` | new, section 2 |
 
-**Local scripts** look up library names first, so a new alias can hide a function of the same name in a script's source. A new library function does the same today. Compiled scripts are not affected.
+**Local scripts** look up library names first, so a new alias can hide a function of the same name in a script's source. A new library function does the same. Compiled scripts are not affected.
 
 **Older `easyfl`** ignores the key. It computes a different hash for a library with aliases and refuses it, so every program that loads such a library must be updated first.
 

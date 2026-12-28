@@ -126,6 +126,7 @@ the awkward inconsistency of today's YAML (`numArgs` camelCase but
 - `funCode` — omit when zero (non-compiled output; compiled output always has
   nonzero funCodes).
 - `embeddedAs` — omit for extended functions.
+- `alias` — one string or a list, omitted when there are none (`claude/alias.md`).
 - `short`, `replace`, `immutable` — omit when false (matches current YAML).
 - `source`, `bytecode` — omit when empty (embedded functions have no source;
   non-compiled output has no bytecode).

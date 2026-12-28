@@ -43,6 +43,9 @@ type (
 		Immutable   bool   `json:"immutable,omitempty"`
 		Source      string `json:"source,omitempty"`
 		Bytecode    string `json:"bytecode,omitempty"`
+		// Alias is one string or a list of strings; nil, "" and an empty list mean no aliases.
+		// Not a type with its own JSON methods, to keep encoding/json out of this package.
+		Alias any `json:"alias,omitempty"`
 	}
 )
 
@@ -110,12 +113,22 @@ func (fd *funDescriptor[T]) write(w io.Writer) {
 	_, _ = w.Write([]byte{byte(len(fd.embeddedAs))})
 	_, _ = w.Write([]byte(fd.embeddedAs))
 
-	// immutable flag
-	immutableByte := byte(0)
+	// flags. Without aliases the record is the same as before aliases were introduced
+	flags := byte(0)
 	if fd.immutable {
-		immutableByte = 1
+		flags |= descriptorFlagImmutable
 	}
-	_, _ = w.Write([]byte{immutableByte})
+	if len(fd.aliases) > 0 {
+		flags |= descriptorFlagAliases
+	}
+	_, _ = w.Write([]byte{flags})
+	if len(fd.aliases) > 0 {
+		_, _ = w.Write([]byte{byte(len(fd.aliases))})
+		for _, alias := range fd.aliases {
+			_, _ = w.Write([]byte{byte(len(alias))})
+			_, _ = w.Write([]byte(alias))
+		}
+	}
 }
 
 func (lib *Library[T]) MustFuncDescriptor(sym string) *FuncDescriptorJSON {
@@ -132,6 +145,7 @@ func (lib *Library[T]) MustFuncDescriptor(sym string) *FuncDescriptorJSON {
 		NumArgs:     d.requiredNumParams,
 		Source:      d.source,
 		Bytecode:    hex.EncodeToString(d.bytecode),
+		Alias:       aliasesToJSON(d.aliases),
 	}
 }
 
@@ -145,19 +159,38 @@ func (lib *Library[T]) IntroduceUpdate(fromJSON *LibraryFromJSON, embed ...func(
 	}
 
 	for _, d := range fromJSON.Functions {
-		exists := lib.existsFunction(d.Sym)
+		aliases, err := aliasesFromJSON(d.Alias)
+		if err != nil {
+			return fmt.Errorf("function '%s': %v", d.Sym, err)
+		}
 
 		// Check replace flag consistency against library and pendingBatch
 		if d.Replace {
-			if !exists {
+			fd, found := lib.funByName[d.Sym]
+			if !found {
+				if fd, found = lib.funByAlias[d.Sym]; found {
+					return fmt.Errorf("replace=true but '%s' is an alias, use the name '%s'", d.Sym, fd.sym)
+				}
 				return fmt.Errorf("replace=true but function '%s' does not exist in library", d.Sym)
 			}
+			if len(aliases) > 0 {
+				if err = lib.setAliases(fd, aliases); err != nil {
+					return err
+				}
+				if d.Source == "" && d.EmbeddedAs == "" {
+					// only the aliases change
+					continue
+				}
+			}
 		} else {
-			if exists {
+			if lib.existsFunction(d.Sym) {
 				return fmt.Errorf("function '%s' already exists in library (use replace=true to replace)", d.Sym)
 			}
 			if lib.isPendingSym(d.Sym) {
 				return fmt.Errorf("function '%s' already in pending batch", d.Sym)
+			}
+			if err = lib.checkNewAliases(d.Sym, aliases); err != nil {
+				return err
 			}
 		}
 
@@ -189,6 +222,11 @@ func (lib *Library[T]) IntroduceUpdate(fromJSON *LibraryFromJSON, embed ...func(
 				if d.Immutable {
 					fd.immutable = true
 				}
+				if !d.Replace {
+					if err = lib.setAliases(fd, aliases); err != nil {
+						return err
+					}
+				}
 			}
 		} else {
 			// extended function — append to pending batch
@@ -199,6 +237,7 @@ func (lib *Library[T]) IntroduceUpdate(fromJSON *LibraryFromJSON, embed ...func(
 				isReplace:   d.Replace,
 				isVararg:    d.NumArgs == -1,
 				immutable:   d.Immutable,
+				aliases:     aliases,
 			})
 		}
 	}
@@ -216,6 +255,7 @@ func (lib *Library[T]) IntroduceUpdate(fromJSON *LibraryFromJSON, embed ...func(
 // The Replace flag controls behavior:
 //   - Replace=true: function must exist in library, its definition will be replaced (funCode preserved)
 //   - Replace=false (default): function must not exist, will be added as new
+//   - Replace=true with Alias and neither Source nor EmbeddedAs: only the aliases change
 //
 // The Immutable flag controls whether the function can be replaced in future upgrades.
 func (lib *Library[T]) Upgrade(fromJSON *LibraryFromJSON, embed ...func(sym string) EmbeddedFunction[T]) error {

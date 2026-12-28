@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/lunfardo314/easyfl/easyfl_util"
 )
@@ -24,6 +25,7 @@ func NewLibrary[T any]() *Library[T] {
 func newLibrary[T any]() *Library[T] {
 	return &Library[T]{
 		funByName:        make(map[string]*funDescriptor[T]),
+		funByAlias:       make(map[string]*funDescriptor[T]),
 		funByFunCode:     make(map[uint16]*funDescriptor[T]),
 		numEmbeddedShort: FirstEmbeddedShort,
 	}
@@ -183,6 +185,7 @@ type pendingExtendedFunc struct {
 	isReplace   bool
 	isVararg    bool
 	immutable   bool
+	aliases     []string // of a new function; an existing one gets them at once
 }
 
 // addExtendedBatch processes a batch of extended functions using a multi-phase approach
@@ -214,6 +217,10 @@ func (lib *Library[T]) addExtendedBatch(pending []pendingExtendedFunc) error {
 				requiredNumParams: -1, // temporary vararg
 			}
 			lib.addDescriptor(dscr)
+			// before any source is compiled: sources of the batch may use the aliases
+			if err := lib.setAliases(dscr, p.aliases); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -310,10 +317,10 @@ func (lib *Library[T]) addExtendedBatch(pending []pendingExtendedFunc) error {
 	return nil
 }
 
-// isPendingSym returns true if sym is already in lib.pendingBatch.
+// isPendingSym returns true if sym is already in lib.pendingBatch, as a name or as an alias.
 func (lib *Library[T]) isPendingSym(sym string) bool {
 	for i := range lib.pendingBatch {
-		if lib.pendingBatch[i].sym == sym {
+		if lib.pendingBatch[i].sym == sym || slices.Contains(lib.pendingBatch[i].aliases, sym) {
 			return true
 		}
 	}
@@ -475,7 +482,7 @@ func (lib *Library[T]) MustExtendMany(source string) {
 // It is used for consistency checking and compatibility check
 
 func (lib *Library[T]) existsFunction(sym string, localScript ...*LocalScript[T]) bool {
-	if _, found := lib.funByName[sym]; found {
+	if _, found := lib.descriptorByName(sym); found {
 		return true
 	}
 	if len(localScript) == 0 {
@@ -485,12 +492,14 @@ func (lib *Library[T]) existsFunction(sym string, localScript ...*LocalScript[T]
 	return found
 }
 
+// FunctionByName finds the function by its name or alias. Sym of the result is always the name.
 func (lib *Library[T]) FunctionByName(sym string, localScript ...*LocalScript[T]) (*funInfo, error) {
-	fd, found := lib.funByName[sym]
+	fd, found := lib.descriptorByName(sym)
 	ret := &funInfo{
 		Sym: sym,
 	}
 	if found {
+		ret.Sym = fd.sym
 		ret.FunCode = fd.funCode
 		ret.NumParams = fd.requiredNumParams
 		ret.IsEmbedded, ret.IsShort = fd.isEmbeddedOrShort()
@@ -612,6 +621,7 @@ func (lib *Library[T]) Clone() *Library[T] {
 	easyfl_util.Assertf(len(lib.pendingBatch) == 0, "Clone: cannot clone library with pending batch (call CommitUpdate first)")
 	ret := &Library[T]{
 		funByName:        make(map[string]*funDescriptor[T], len(lib.funByName)),
+		funByAlias:       make(map[string]*funDescriptor[T], len(lib.funByAlias)),
 		funByFunCode:     make(map[uint16]*funDescriptor[T], len(lib.funByFunCode)),
 		numEmbeddedShort: lib.numEmbeddedShort,
 		numEmbeddedLong:  lib.numEmbeddedLong,
@@ -632,6 +642,7 @@ func (lib *Library[T]) Clone() *Library[T] {
 			source:            fd.source,
 			description:       fd.description,
 			immutable:         fd.immutable,
+			aliases:           slices.Clone(fd.aliases),
 		}
 		if fd.bytecode != nil {
 			fdCopy.bytecode = make([]byte, len(fd.bytecode))
@@ -639,6 +650,9 @@ func (lib *Library[T]) Clone() *Library[T] {
 		}
 		ret.funByFunCode[funCode] = fdCopy
 		ret.funByName[fdCopy.sym] = fdCopy
+		for _, alias := range fdCopy.aliases {
+			ret.funByAlias[alias] = fdCopy
+		}
 	}
 	// sanity check: hashes must match
 	origHash := lib.LibraryHash()

@@ -572,10 +572,11 @@ func ExpressionToBytecode[T any](f *Expression[T]) []byte {
 	return buf.Bytes()
 }
 
-// ExpressionToSource converts evaluation form of the expression into the source form (decompiles)
+// ExpressionToSource converts evaluation form of the expression into the source form (decompiles).
+// Functions appear by their permanent names: aliases are known to the library, see DecompileBytecode.
 func ExpressionToSource[T any](f *Expression[T]) string {
 	var buf bytes.Buffer
-	easyfl_util.AssertNoError(writeExpressionSource(&buf, f))
+	easyfl_util.AssertNoError(writeExpressionSource(&buf, f, func(sym string) string { return sym }))
 	return string(buf.Bytes())
 }
 
@@ -591,8 +592,8 @@ func writeExpressionBytecode[T any](w io.Writer, expr *Expression[T]) error {
 	return nil
 }
 
-func writeExpressionSource[T any](w io.Writer, f *Expression[T]) error {
-	if _, err := w.Write([]byte(f.FunctionName)); err != nil {
+func writeExpressionSource[T any](w io.Writer, f *Expression[T], displayName func(sym string) string) error {
+	if _, err := w.Write([]byte(displayName(f.FunctionName))); err != nil {
 		return err
 	}
 	if len(f.Args) > 0 {
@@ -607,7 +608,7 @@ func writeExpressionSource[T any](w io.Writer, f *Expression[T]) error {
 				return err
 			}
 		}
-		if err := writeExpressionSource(w, arg); err != nil {
+		if err := writeExpressionSource(w, arg, displayName); err != nil {
 			return err
 		}
 		first = false
@@ -713,13 +714,18 @@ func (lib *Library[T]) CompileExpression(source string, localScript ...*LocalScr
 
 // DecompileBytecode decompiles canonical bytecode into source. Symbols are
 // restored wherever possible. If a *LocalScript[T] is passed, local-call
-// prefixes resolve to that script's symbols.
+// prefixes resolve to that script's symbols. A function with aliases is shown
+// by the last of them; use ParseBytecodeOneLevel to recognise a function.
 func (lib *Library[T]) DecompileBytecode(code []byte, localScript ...*LocalScript[T]) (string, error) {
 	f, err := lib.ExpressionFromBytecode(code, localScript...)
 	if err != nil {
 		return "", err
 	}
-	return ExpressionToSource(f), nil
+	var buf bytes.Buffer
+	if err = writeExpressionSource(&buf, f, lib.displayName); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
 }
 
 func dataFunction[T any](data []byte) (ret EvalFunction[T], err error) {
@@ -913,7 +919,8 @@ func (lib *Library[T]) ParsePrefixBytecode(code []byte) ([]byte, error) {
 	return callPrefix, nil
 }
 
-// ParseBytecodeOneLevel parses bytecode of the function. Returns:
+// ParseBytecodeOneLevel parses bytecode of the function. The symbol returned is
+// always the permanent name, never an alias. Returns:
 // - if it is inline data, it returns its prefix
 // - if it is a function call, it returns pref, arg1, ... argN, where
 // -- perf is a call prefix
