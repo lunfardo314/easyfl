@@ -51,6 +51,7 @@ It is platform-independent. It operates in three forms:
   - **Extended** (2-byte call prefix, compiled from EasyFL source)
   - **Local** (3-byte call prefix, for inline libraries)
 - The library establishes one-to-one mapping between function names and codes
+- A function may have aliases, other names compiling to the same bytecode (`engine/alias.go`, `claude/alias.md`). They are append-only and part of the library hash. `DecompileBytecode` shows the last alias; compare names with `SameFunction`, not as strings
 - Library is constructed that way, that references from function definitions to other function definitions in the library form a directed acyclic graph. That prevent loops and recursion.
 
 **Compiler** (`compiler.go`)

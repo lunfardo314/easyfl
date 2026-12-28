@@ -28,4 +28,32 @@ non-Turing complete. _EasyFL_ can describe validity constraints of static data s
 Non-Turing complete computational model of *EasyFL* makes it possible automatic proofs and validation of the ledger state transitions constrained by the _EasyFL_ constraints.
 The constraint-based programmability of the ledger model does not require gas budgets and similar models to put the execution bounds on the program.
 
-Here is a [preliminary language presentation](https://hackmd.io/@Evaldas/S14WHOKMi) of the **EasyFL** language and [Medium series on constraint-based UTXO model](https://medium.com/@lunfardo/a-constraint-based-utxo-model-1-4-a61df1b0c724) .  
+Here is a [preliminary language presentation](https://hackmd.io/@Evaldas/S14WHOKMi) of the **EasyFL** language and [Medium series on constraint-based UTXO model](https://medium.com/@lunfardo/a-constraint-based-utxo-model-1-4-a61df1b0c724) .
+
+## Function aliases
+
+A function of an _EasyFL_ library is known by its name, and the name never changes: existing source code uses it. A function
+can however be given other names, its **aliases**. The name and all aliases mean the same function and compile to the same bytecode.
+
+Aliases are set in the JSON definitions of the library with the key `alias`, one string or a list of strings. A new function may come
+with aliases. A function which is already in the library gets them with `replace`, which here leaves the function itself as it is:
+
+```json
+{
+  "functions": [
+    { "sym": "double", "numArgs": 1, "source": "concat($0,$0)", "alias": "twice" },
+    { "sym": "concat", "replace": true, "alias": ["join", "glue"] }
+  ]
+}
+```
+
+The definitions are applied with `easyfl.UpgradeFromJSON`. After that `concat(1,2)`, `join(1,2)` and `glue(1,2)` are the same expression.
+
+* All names and aliases in a library are unique.
+* Aliases are only added, at the end of the list. When adding one, repeat the existing aliases before it. They are never removed or reordered.
+* Bytecode decompiled with `DecompileBytecode` shows the last alias in the list: `glue(1,2)`.
+* `ParseBytecodeOneLevel` always returns the name: `concat`. To check in Go whether two names mean the same function, use
+  `lib.SameFunction("glue", "concat")`.
+* Aliases are part of the library hash. The hash of a library without aliases does not depend on this feature.
+
+Details are in [claude/alias.md](claude/alias.md).

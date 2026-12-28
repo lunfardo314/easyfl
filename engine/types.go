@@ -75,6 +75,8 @@ type (
 		description string
 		// if true, function cannot be replaced/modified in upgrades
 		immutable bool
+		// other names of the function, append-only. The last one is shown when decompiling
+		aliases []string
 		// local-script privacy: set on funDescriptors that belong to a
 		// *LocalScript[T] whose source-level name starts with '_'.
 		// Privacy is a runtime concept — Eval(idx) panics when idx targets a
@@ -96,6 +98,7 @@ type (
 
 	Library[T any] struct {
 		funByName        map[string]*funDescriptor[T]
+		funByAlias       map[string]*funDescriptor[T]
 		funByFunCode     map[uint16]*funDescriptor[T]
 		numEmbeddedShort uint16
 		numEmbeddedLong  uint16
@@ -105,6 +108,8 @@ type (
 		// pendingBatch is a staging area for extended functions collected by
 		// IntroduceUpdateJSON / IntroduceUpdateMany, finalized by CommitUpdate
 		pendingBatch []pendingExtendedFunc
+		// rules are the host-enabled evaluation rules, see EngineRules
+		rules EngineRules
 	}
 )
 
